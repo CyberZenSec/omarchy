@@ -11,6 +11,8 @@
 
 set -uo pipefail
 
+OMARCHY_PATH="${OMARCHY_PATH:-/usr/share/omarchy}"
+
 tunings_dir="$OMARCHY_PATH/default/audio/tunings"
 config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
 
@@ -49,6 +51,22 @@ audio_server_running() {
 
 sink_matching() {
   pactl list sinks short 2>/dev/null | awk -v p="$1" '$2 ~ p {print $2; exit}'
+}
+
+# WirePlumber elects the highest priority.session when no default is saved.
+# Read the fronted speaker sink's priority in the C locale so the tuning sits
+# just above it while staying below headphones, USB, and Bluetooth outputs.
+sink_session_priority() {
+  LC_ALL=C pactl list sinks 2>/dev/null | awk -v sink="$1" '
+    /^Sink #/ { in_sink = 0; next }
+    /^[[:space:]]*Name:[[:space:]]*/ { in_sink = ($2 == sink); next }
+    in_sink && /^[[:space:]]*priority\.session = / {
+      val = $0
+      sub(/.*priority\.session = "/, "", val)
+      sub(/".*/, "", val)
+      if (val ~ /^[0-9]+$/) print val
+      in_sink = 0
+    }'
 }
 
 wait_for_sink() {
@@ -330,9 +348,19 @@ EOF
       exit 1
     }
 
+    speaker_priority="$(sink_session_priority "$speaker_sink")"
+    if [[ -n $speaker_priority ]]; then
+      tuning_priority=$((speaker_priority + 1))
+    else
+      tuning_priority=750
+    fi
+
     rendered="$(mktemp)"
     trap 'rm -f "$rendered"' EXIT
-    sed "s|@SPEAKER_SINK@|$speaker_sink|g" "$selected/filter-chain.conf" >"$rendered"
+    sed \
+      -e "s|@SPEAKER_SINK@|$speaker_sink|g" \
+      -e "s|@TUNING_PRIORITY@|$tuning_priority|g" \
+      "$selected/filter-chain.conf" >"$rendered"
 
     # Everything that makes the tuning current has to match, not just the graph:
     # an active-but-disabled service disappears at next login, and a stale unit

@@ -299,7 +299,16 @@ description="Test laptop speakers"
 match_command="true"
 sink_pattern='^alsa_output.test.speaker$'
 CONF
-printf 'target = "@SPEAKER_SINK@"\n' >"$tuning_root/default/audio/tunings/test-laptop/filter-chain.conf"
+cat >"$tuning_root/default/audio/tunings/test-laptop/filter-chain.conf" <<'CONF'
+priority.session = @TUNING_PRIORITY@
+target = "@SPEAKER_SINK@"
+CONF
+
+cat >"$tuning_bin/ls" <<'SH'
+#!/bin/bash
+[[ ${1:-} == "/usr/lib/lv2/lsp-plugins.lv2/limiter_stereo.ttl" ]] && exit 0
+command -p ls "$@"
+SH
 
 cat >"$tuning_bin/pgrep" <<'SH'
 #!/bin/bash
@@ -349,6 +358,28 @@ case "$*" in
     if [[ -e $TUNING_STATE/tuning-started ]]; then
       printf '3\tomarchy_speaker_tuning\tPipeWire\tf32le 2ch 48000Hz\tSUSPENDED\n'
     fi
+    ;;
+  "list sinks")
+    [[ ${AUDIO_SERVER:-1} == "1" ]] || exit 1
+    printf '%s pactl list sinks\n' "${LC_ALL:-unset}" >>"$TUNING_CALLS"
+    cat <<OUT
+Sink #1
+	Name: alsa_output.usb.mic
+	Properties:
+		priority.session = "1009"
+Sink #2
+	Name: alsa_output.test.speaker
+	Properties:
+OUT
+    if [[ -n ${SPEAKER_PRIORITY-} ]]; then
+      printf '		priority.session = "%s"\n' "$SPEAKER_PRIORITY"
+    fi
+    cat <<OUT
+Sink #3
+	Name: alsa_output.hdmi.sink
+	Properties:
+		priority.session = "696"
+OUT
     ;;
   "list sink-inputs")
     exit 0
@@ -412,3 +443,43 @@ fi
 grep -q 'no audio server is running yet' "$tuning_work/err" ||
   fail 'audio-tuning reports when no audio server is running' "$(cat "$tuning_work/err")"
 pass 'audio-tuning skips wireplumber restart when no audio server is running'
+
+# Unset OMARCHY_PATH must fall back to /usr/share/omarchy instead of crashing
+# with an unbound variable error under set -u.
+unset_out=$(env -u OMARCHY_PATH PATH="$tuning_bin:/usr/bin:/bin" HOME="$tuning_work/home" \
+  XDG_CONFIG_HOME="$tuning_work/config" "$ROOT/bin/omarchy-audio-tuning" status 2>&1) ||
+  fail 'audio-tuning status succeeds with unset OMARCHY_PATH' "$unset_out"
+[[ $unset_out != *"unbound variable"* ]] ||
+  fail 'audio-tuning does not crash on unset OMARCHY_PATH' "$unset_out"
+[[ $unset_out == *"Installed:"* ]] ||
+  fail 'audio-tuning status prints status with unset OMARCHY_PATH' "$unset_out"
+pass 'audio-tuning defaults OMARCHY_PATH when unset'
+
+# Rendered filter-chain gets priority.session = speaker_priority + 1 (read in
+# the C locale) so WirePlumber elects the tuning sink over the raw speakers.
+run_tuning_on env LC_ALL=en_US.UTF-8 AUDIO_SERVER=1 WP_ACTIVE=1 RECOVER_ON_WP_RESTART=1 SPEAKER_PRIORITY=721 \
+  >"$tuning_work/out" 2>"$tuning_work/err" ||
+  fail 'audio-tuning on renders priority.session' "$(cat "$tuning_work/err")"
+grep -qx 'C pactl list sinks' "$tuning_calls" ||
+  fail 'audio-tuning reads sink priority in the C locale' "$(cat "$tuning_calls")"
+grep -qx 'priority.session = 722' "$tuning_work/config/pipewire/omarchy-speaker-tuning.conf.d/90-tuning.conf" ||
+  fail 'audio-tuning sets priority.session to speaker priority + 1' \
+    "$(cat "$tuning_work/config/pipewire/omarchy-speaker-tuning.conf.d/90-tuning.conf")"
+pass 'audio-tuning sets priority.session above the fronted speaker sink'
+
+# Missing speaker priority falls back cleanly to 750 without reading a later sink.
+run_tuning_on env AUDIO_SERVER=1 WP_ACTIVE=1 RECOVER_ON_WP_RESTART=1 SPEAKER_PRIORITY="" \
+  >"$tuning_work/out" 2>"$tuning_work/err" ||
+  fail 'audio-tuning on handles missing speaker priority.session' "$(cat "$tuning_work/err")"
+grep -qx 'priority.session = 750' "$tuning_work/config/pipewire/omarchy-speaker-tuning.conf.d/90-tuning.conf" ||
+  fail 'audio-tuning falls back to priority.session = 750' \
+    "$(cat "$tuning_work/config/pipewire/omarchy-speaker-tuning.conf.d/90-tuning.conf")"
+pass 'audio-tuning falls back to priority.session 750 when speaker priority is absent'
+
+# Every shipped tuning must carry the priority placeholder so no laptop loses
+# default sink selection after reboot or WirePlumber restart.
+for tuning_conf in "$ROOT"/default/audio/tunings/*/filter-chain.conf; do
+  grep -q 'priority\.session = @TUNING_PRIORITY@' "$tuning_conf" ||
+    fail "shipped tuning $(basename "$(dirname "$tuning_conf")") sets priority.session = @TUNING_PRIORITY@"
+done
+pass 'every shipped speaker tuning sets priority.session = @TUNING_PRIORITY@'
