@@ -34,9 +34,11 @@ if ! pactl info >/dev/null 2>&1; then
   exit 75
 fi
 
+# If PipeWire is running without this speaker sink (for example, the user
+# removed the laptop audio support package or disabled internal audio), skip
+# instead of blocking later migrations.
 if ! pactl list sinks short 2>/dev/null | awk -v sink="$speaker_sink" '$2 == sink { found = 1 } END { exit !found }'; then
-  echo "Waiting for speaker sink to appear before updating speaker tuning priority"
-  exit 75
+  exit 0
 fi
 
 speaker_priority=$(LC_ALL=C pactl list sinks 2>/dev/null | awk -v sink="$speaker_sink" '

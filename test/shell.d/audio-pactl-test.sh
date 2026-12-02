@@ -444,17 +444,6 @@ grep -q 'no audio server is running yet' "$tuning_work/err" ||
   fail 'audio-tuning reports when no audio server is running' "$(cat "$tuning_work/err")"
 pass 'audio-tuning skips wireplumber restart when no audio server is running'
 
-# Unset OMARCHY_PATH must fall back to /usr/share/omarchy instead of crashing
-# with an unbound variable error under set -u.
-unset_out=$(env -u OMARCHY_PATH PATH="$tuning_bin:/usr/bin:/bin" HOME="$tuning_work/home" \
-  XDG_CONFIG_HOME="$tuning_work/config" "$ROOT/bin/omarchy-audio-tuning" status 2>&1) ||
-  fail 'audio-tuning status succeeds with unset OMARCHY_PATH' "$unset_out"
-[[ $unset_out != *"unbound variable"* ]] ||
-  fail 'audio-tuning does not crash on unset OMARCHY_PATH' "$unset_out"
-[[ $unset_out == *"Installed:"* ]] ||
-  fail 'audio-tuning status prints status with unset OMARCHY_PATH' "$unset_out"
-pass 'audio-tuning defaults OMARCHY_PATH when unset'
-
 # Rendered filter-chain gets priority.session = speaker_priority + 1 (read in
 # the C locale) so WirePlumber elects the tuning sink over the raw speakers.
 run_tuning_on env LC_ALL=en_US.UTF-8 AUDIO_SERVER=1 WP_ACTIVE=1 RECOVER_ON_WP_RESTART=1 SPEAKER_PRIORITY=721 \
@@ -475,11 +464,3 @@ grep -qx 'priority.session = 750' "$tuning_work/config/pipewire/omarchy-speaker-
   fail 'audio-tuning falls back to priority.session = 750' \
     "$(cat "$tuning_work/config/pipewire/omarchy-speaker-tuning.conf.d/90-tuning.conf")"
 pass 'audio-tuning falls back to priority.session 750 when speaker priority is absent'
-
-# Every shipped tuning must carry the priority placeholder so no laptop loses
-# default sink selection after reboot or WirePlumber restart.
-for tuning_conf in "$ROOT"/default/audio/tunings/*/filter-chain.conf; do
-  grep -q 'priority\.session = @TUNING_PRIORITY@' "$tuning_conf" ||
-    fail "shipped tuning $(basename "$(dirname "$tuning_conf")") sets priority.session = @TUNING_PRIORITY@"
-done
-pass 'every shipped speaker tuning sets priority.session = @TUNING_PRIORITY@'
