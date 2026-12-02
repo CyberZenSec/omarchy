@@ -55,6 +55,14 @@ if ! pactl list sinks short 2>/dev/null | awk -v sink="$speaker_sink" '$2 == sin
   if [[ $speaker_sink == alsa_output.*.* ]]; then
     speaker_card="alsa_card.${speaker_sink#alsa_output.}"
     speaker_card="${speaker_card%.*}"
+    profile_state="${WIREPLUMBER_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/wireplumber}/default-profile"
+    saved_profile=""
+    if [[ -r $profile_state ]]; then
+      saved_profile=$(awk -F= -v card="$speaker_card" '$1 == card { val = substr($0, index($0, "=") + 1) } END { print val }' "$profile_state")
+    fi
+    if [[ -n $saved_profile && $saved_profile != HiFi* && $saved_profile != *analog-stereo* ]]; then
+      exit 0
+    fi
     if pactl list cards short 2>/dev/null | awk -v card="$speaker_card" '$2 == card { found = 1 } END { exit !found }'; then
       echo "Waiting for speaker sink to reappear before updating speaker tuning priority"
       exit 75
