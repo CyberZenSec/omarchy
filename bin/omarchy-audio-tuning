@@ -349,6 +349,8 @@ EOF
     speaker_priority="$(sink_session_priority "$speaker_sink")"
     if [[ -n $speaker_priority ]]; then
       tuning_priority=$((speaker_priority + 1))
+    elif [[ $speaker_sink == *.analog-stereo ]]; then
+      tuning_priority=1010
     else
       tuning_priority=750
     fi

@@ -34,13 +34,6 @@ if ! pactl info >/dev/null 2>&1; then
   exit 75
 fi
 
-# If PipeWire is running without this speaker sink (for example, the user
-# removed the laptop audio support package or disabled internal audio), skip
-# instead of blocking later migrations.
-if ! pactl list sinks short 2>/dev/null | awk -v sink="$speaker_sink" '$2 == sink { found = 1 } END { exit !found }'; then
-  exit 0
-fi
-
 speaker_priority=$(LC_ALL=C pactl list sinks 2>/dev/null | awk -v sink="$speaker_sink" '
   /^Sink #/ { in_sink = 0; next }
   /^[[:space:]]*Name:[[:space:]]*/ { in_sink = ($2 == sink); next }
@@ -52,8 +45,13 @@ speaker_priority=$(LC_ALL=C pactl list sinks 2>/dev/null | awk -v sink="$speaker
     in_sink = 0
   }')
 
+# Use the live speaker sink's priority when present. If the sink is missing
+# (dropped SoundWire profile or removed audio support package), still write a
+# safe fallback so the repair completes without blocking later migrations.
 if [[ -n $speaker_priority ]]; then
   tuning_priority=$((speaker_priority + 1))
+elif [[ $speaker_sink == *.analog-stereo ]]; then
+  tuning_priority=1010
 else
   tuning_priority=750
 fi
