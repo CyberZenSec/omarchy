@@ -36,11 +36,11 @@ While it's on, the encryption no longer protects the machine against someone who
 
 ## Secure Boot
 
-Omarchy offers opt-in UEFI Secure Boot on x86_64 with Omarchy-signed bootloaders and kernels. You do not generate, store, or rotate kernel signing keys on your machine: Omarchy signs the bootloader and kernel centrally, and `omarchy-boot-secure` enrolls Omarchy's public Root CA alongside Microsoft's keys.
+Omarchy offers opt-in UEFI Secure Boot on `x86_64` and `aarch64` with Omarchy-signed bootloaders and kernels. You do not generate, store, or rotate kernel signing keys on your machine: Omarchy signs the bootloader and kernel centrally, and `omarchy-boot-secure` enrolls Omarchy's public Root CA alongside Microsoft's keys.
 
 Before enabling Secure Boot, confirm your machine meets these requirements:
 
-- **x86_64 UEFI firmware** with **TPM 2.0** and **hardware IOMMU** (Intel VT-d or AMD-Vi) enabled in UEFI settings. BIOS/legacy boot, Intel and T2 Macs, Steam Deck, HP ZBook Ultra G3a 16, and ARM (`aarch64`) are not supported today.
+- **UEFI firmware (`x86_64` or `aarch64`)** with **TPM 2.0** and **hardware IOMMU** (Intel VT-d, AMD-Vi, or ARM SMMU) enabled in UEFI settings. BIOS/legacy boot, Intel and T2 Macs, Apple Silicon Macs, Steam Deck, and HP ZBook Ultra G3a 16 are not supported today.
 - **`systemd-boot` active:** check with `omarchy-boot-backend`. If your machine uses Limine, switch first with _Update > Secure Bootloader_ (`omarchy-update-secure-bootloader`), which requires two successful boots to complete, and confirm `Switch: active` with `omarchy-boot-switch status`. Switching removes Limine snapshots and can drop other OS entries from the boot menu.
 - **No active DKMS modules:** under kernel lockdown, locally built unsigned DKMS modules cannot load. Remove any `*-dkms` packages and leftover trees under `/var/lib/dkms`, or switch to prebuilt Omarchy driver packages (`linux-omarchy-nvidia-open`, `linux-omarchy-nvidia-580xx`, `linux-omarchy-ipu7`, `linux-omarchy-v4l2loopback`, `linux-omarchy-openrazer`).
 - **UEFI Setup Mode (or existing `sbctl` keys):** your firmware must let you clear Secure Boot keys into Setup Mode so `omarchy-boot-secure` can enroll Omarchy's Root CA. Laptops whose firmware hides Secure Boot key management (such as many Razer Blade models) cannot enroll custom CAs until Omarchy ships a Microsoft-signed shim.
